@@ -1,0 +1,20 @@
+{
+  "jmakula87/shotlab": {
+    "sha": "0bc10990630e2137f33e037016d8fd32d69b72e0",
+    "truncated": false,
+    "license": null,
+    "licensePaths": []
+  },
+  "knolen923/ai-basketball-shot-trainer": {
+    "sha": "4040f0583e7f256a124baac02c1ff12885b3906a",
+    "truncated": false,
+    "license": {
+      "key": "mit",
+      "name": "MIT License",
+      "spdx_id": "MIT",
+      "url": "https://api.github.com/licenses/mit",
+      "node_id": "MDc6TGljZW5zZTEz"
+    },
+    "licensePaths": ["LICENSE"]
+  }
+}

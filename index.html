@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#151c2b" />
+    <meta
+      name="description"
+      content="Private, on-device basketball shot tracking and form review. No account, no uploads, no paid API."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
+    <title>ArcLab — Your game, in focus</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <a class="brand" href="#training" aria-label="ArcLab home"
+        ><span class="brand-icon">◉</span
+        ><span>Arc<span class="light">Lab</span><small>BASKETBALL INTELLIGENCE</small></span></a
+      >
+      <div class="nav-label">YOUR WORKSPACE</div>
+      <nav aria-label="Main navigation">
+        <button data-view="training" class="nav active"><span>◎</span> Training studio</button>
+        <button data-view="history" class="nav"><span>▤</span> Shooting history</button>
+        <button data-view="performance" class="nav"><span>▥</span> Performance</button>
+        <button data-view="settings" class="nav"><span>⚙</span> Settings & privacy</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="local-icon">⌂</div>
+        <strong>Your court. Your data.</strong>
+        <p>Analysis stays on your device.<br />No account required.</p>
+        <span class="version">LOCAL-FIRST · PROTOTYPE 0.1</span>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb">
+          Workspace <span>/</span> <strong id="viewLabel">Training studio</strong>
+        </div>
+        <div class="privacy-badge"><span class="dot"></span> Local processing</div>
+      </header>
+      <main>
+        <section id="training" class="view">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">PUT THE WORK IN. SEE THE PROGRESS.</p>
+              <h1>Your game, in focus.</h1>
+              <p class="subtitle">A clearer picture of every shot. A better rhythm for the next.</p>
+            </div>
+            <button id="newSession" class="button secondary">＋ New session</button>
+          </div>
+          <div class="stats-grid">
+            <article class="stat">
+              <div class="stat-label">Shots tracked <span>◎</span></div>
+              <div id="attempts" class="stat-value">0</div>
+              <p>This session</p>
+            </article>
+            <article class="stat">
+              <div class="stat-label">Field goal <span>%</span></div>
+              <div id="percentage" class="stat-value">—</div>
+              <p id="fgNote">No classified shots yet</p>
+            </article>
+            <article class="stat">
+              <div class="stat-label">Makes / misses <span>◌</span></div>
+              <div class="stat-value">
+                <span id="makes">0</span><span class="stat-divider">/</span
+                ><span id="misses" class="muted">0</span>
+              </div>
+              <p>Includes estimates · review below</p>
+            </article>
+            <article class="stat">
+              <div class="stat-label">Needs review <span>◇</span></div>
+              <div id="reviews" class="stat-value">0</div>
+              <p>Uncertain results stay unclassified</p>
+            </article>
+          </div>
+          <div class="studio-grid">
+            <article class="panel studio">
+              <div class="panel-heading">
+                <div>
+                  <h2>Training studio <span class="tag">BETA</span></h2>
+                  <p id="sourceLabel">Set up your view. Find your rhythm.</p>
+                </div>
+                <span id="streamStatus" class="status-pill">Camera off</span>
+              </div>
+              <div class="mode-tabs" role="group" aria-label="Video source">
+                <button id="cameraMode" class="selected">Live camera</button
+                ><button id="videoMode">Recorded video</button>
+              </div>
+              <div id="stage" class="stage">
+                <video id="video" playsinline muted preload="metadata"></video
+                ><canvas id="overlay" aria-label="Pose, ball trajectory, and hoop overlay"></canvas>
+                <div id="emptyStage" class="empty-stage">
+                  <svg viewBox="0 0 380 160" aria-hidden="true">
+                    <path
+                      d="M30 145V35h320v110M135 35v50h110V35M155 35v30h70V35M135 85a55 55 0 0 0 110 0M65 35v25a125 125 0 0 0 250 0V35"
+                    />
+                    <ellipse cx="190" cy="48" rx="17" ry="5" />
+                    <path d="M175 51l5 19h20l5-19" />
+                    <circle cx="255" cy="105" r="12" class="ball-art" />
+                    <path d="M242 99q13 17 25 10M251 93q-5 16 10 23" class="ball-art" />
+                  </svg>
+                  <h3>Your next session starts here</h3>
+                  <p>
+                    Use your camera or choose a video.<br />Nothing leaves this device in browser
+                    mode.
+                  </p>
+                  <div class="empty-actions">
+                    <button id="startCamera" class="button primary">Start camera</button
+                    ><button id="chooseVideo" class="button dark">Choose video</button>
+                  </div>
+                  <span class="stage-note">Camera only · no microphone access</span>
+                </div>
+                <span id="calibrationHint" class="calibration-hint" hidden></span>
+                <div id="stageHud" class="stage-hud" hidden>
+                  <span id="liveMetrics">Waiting for a visible pose</span
+                  ><span id="fpsHud">— fps</span>
+                </div>
+              </div>
+              <input type="file" id="fileInput" accept="video/*" hidden />
+              <div class="transport">
+                <button id="analyze" class="button primary" disabled>Start analysis</button
+                ><button id="stopSource" class="button secondary" disabled>Close source</button>
+                <div class="transport-spacer"></div>
+                <label class="check"><input type="checkbox" id="skeleton" checked /> Skeleton</label
+                ><label class="check"
+                  ><input type="checkbox" id="trajectory" checked /> Ball path</label
+                >
+              </div>
+              <div id="replayControls" class="replay-controls" hidden>
+                <button id="playPause" class="button small secondary">Play / pause</button
+                ><input
+                  id="seek"
+                  type="range"
+                  min="0"
+                  max="1000"
+                  value="0"
+                  aria-label="Video position"
+                /><span id="videoTime">0:00</span
+                ><label
+                  >Speed
+                  <select id="speed">
+                    <option value="1">1×</option>
+                    <option value="0.5">0.5×</option>
+                    <option value="0.25">0.25×</option>
+                  </select></label
+                ><button
+                  id="frameBack"
+                  class="button small secondary"
+                  aria-label="Back one estimated frame"
+                >
+                  − frame</button
+                ><button
+                  id="frameNext"
+                  class="button small secondary"
+                  aria-label="Forward one estimated frame"
+                >
+                  ＋ frame
+                </button>
+              </div>
+              <div class="source-footer">
+                <span id="engineStatus">MediaPipe Pose Lite · loads when you start analysis</span
+                ><span>PRIVATE BY DEFAULT</span>
+              </div>
+            </article>
+            <aside class="setup-column">
+              <article class="panel setup">
+                <div class="panel-heading">
+                  <h2>Session setup</h2>
+                  <span class="tiny-icon">⌘</span>
+                </div>
+                <div class="setup-body">
+                  <label class="field"
+                    >Shooting hand<select id="hand">
+                      <option value="right">Right hand</option>
+                      <option value="left">Left hand</option>
+                    </select></label
+                  ><label class="field"
+                    >Processing profile<select id="profile">
+                      <option value="balanced">Balanced · 12 fps target</option>
+                      <option value="battery">Battery saver · 8 fps target</option>
+                      <option value="detail">More detail · 20 fps target</option>
+                    </select></label
+                  >
+                  <div class="setup-divider"></div>
+                  <div class="setup-item">
+                    <span class="step">1</span>
+                    <div>
+                      <strong>Frame your shot</strong>
+                      <p>Stable, side-on view. Keep your body, the ball, and the hoop visible.</p>
+                    </div>
+                  </div>
+                  <div class="setup-item">
+                    <span class="step">2</span>
+                    <div>
+                      <strong>Mark the rim</strong>
+                      <p id="hoopStatus">
+                        Tap the left and right rim edges at ball-crossing height.
+                      </p>
+                    </div>
+                  </div>
+                  <button id="calibrate" class="button secondary full" disabled>
+                    ＋ Calibrate hoop</button
+                  ><button id="sampleBall" class="text-button" disabled>
+                    Pick ball color from video
+                  </button>
+                  <div class="setup-divider"></div>
+                  <label class="check"
+                    ><input type="checkbox" id="recordLive" /> Record live replay locally</label
+                  >
+                  <p class="fine">
+                    Optional silent recording, kept in memory. Download before closing. Maximum 3
+                    minutes per clip.
+                  </p>
+                </div>
+              </article>
+              <div class="tip-card">
+                <span>◈</span>
+                <div>
+                  <strong>A good view goes a long way.</strong>
+                  <p>
+                    Bright light and an orange ball on a clear background help this early tracker
+                    find the action.
+                  </p>
+                </div>
+              </div>
+            </aside>
+          </div>
+          <div id="notice" class="notice" role="status" aria-live="polite">
+            Ready when you are. Choose a source to begin.
+          </div>
+          <div class="details-grid">
+            <article class="panel">
+              <div class="panel-heading">
+                <div>
+                  <h2>Shot log</h2>
+                  <p>Every attempt is editable. Select a time to review.</p>
+                </div>
+                <button id="addShot" class="button small secondary">＋ Add shot</button>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Shot / time</th>
+                      <th>Result</th>
+                      <th>Elbow</th>
+                      <th>Release rhythm</th>
+                      <th>Review</th>
+                    </tr>
+                  </thead>
+                  <tbody id="shotRows">
+                    <tr>
+                      <td colspan="5" class="empty-cell">
+                        No shots yet. Your session will build here.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="panel-foot">
+                <span id="sessionSave">Metrics auto-save on this device</span
+                ><button id="exportSession" class="text-button">Export JSON</button>
+              </div>
+            </article>
+            <article class="panel coach">
+              <div class="panel-heading">
+                <h2><span class="coach-icon">✧</span> Your coaching notes</h2>
+                <span class="tag">PERSONAL</span>
+              </div>
+              <div id="coachNotes" class="coach-content"></div>
+              <div class="consistency">
+                <h3>Shooting consistency</h3>
+                <p id="consistencyText">Measured shots will reveal your own range.</p>
+                <div
+                  id="consistencyChart"
+                  class="mini-chart"
+                  aria-label="Elbow angle consistency chart"
+                ></div>
+                <p class="fine">Projected 2D angles · standard deviation, not a form score</p>
+              </div>
+            </article>
+          </div>
+          <div id="recordingOutput" class="recording-output" hidden>
+            <strong>Local replay is ready</strong
+            ><button id="viewRecording" class="button secondary">Review recording</button
+            ><button id="downloadRecording" class="button secondary">Download silent clip</button>
+          </div>
+        </section>
+        <section id="history" class="view" hidden>
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">YOUR WORK ADDS UP</p>
+              <h1>Shooting history</h1>
+              <p class="subtitle">
+                Session metrics saved in this browser. Video files are never saved here.
+              </p>
+            </div>
+            <button id="exportAll" class="button secondary">Export history</button>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </section>
+        <section id="performance" class="view" hidden>
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">MEASURED ON THIS DEVICE</p>
+              <h1>Performance lab</h1>
+              <p class="subtitle">Real processing times, with no assumed frame rates.</p>
+            </div>
+            <button id="benchmark" class="button primary">Run local benchmark</button>
+          </div>
+          <div class="stats-grid">
+            <article class="stat">
+              <div class="stat-label">Pose inference</div>
+              <div id="poseTiming" class="stat-value">—</div>
+              <p>Median milliseconds / analyzed frame</p>
+            </article>
+            <article class="stat">
+              <div class="stat-label">Ball tracking</div>
+              <div id="ballTiming" class="stat-value">—</div>
+              <p>Median milliseconds / analyzed frame</p>
+            </article>
+            <article class="stat">
+              <div class="stat-label">Throughput</div>
+              <div id="throughput" class="stat-value">—</div>
+              <p>Completed analysis frames / second</p>
+            </article>
+            <article class="stat">
+              <div class="stat-label">Samples</div>
+              <div id="sampleCount" class="stat-value">0</div>
+              <p>Most recent 240 analyzed frames</p>
+            </article>
+          </div>
+          <article class="panel performance-copy">
+            <h2>What this benchmark measures</h2>
+            <p>
+              The local benchmark runs the color tracker on 60 generated 320 × 180 test frames in a
+              worker. These are synthetic inputs, not basketball analysis. MediaPipe timing comes
+              from actual video frames when analysis is running.
+            </p>
+            <pre id="benchmarkResult">No benchmark has been run.</pre>
+            <button id="exportBenchmark" class="button secondary" disabled>
+              Download measurements
+            </button>
+            <h3>Adaptive processing</h3>
+            <p>
+              One frame is in flight at a time. Slow devices automatically reduce analysis
+              frequency. Pose inference uses CPU WebAssembly in a worker, so no CUDA, dedicated GPU,
+              or paid service is needed. Missed live frames are skipped; recorded-video analysis
+              processes samples sequentially.
+            </p>
+          </article>
+        </section>
+        <section id="settings" class="view" hidden>
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">YOU STAY IN CONTROL</p>
+              <h1>Settings & privacy</h1>
+              <p class="subtitle">Built for a browser. Designed to keep your footage yours.</p>
+            </div>
+          </div>
+          <div class="settings-grid">
+            <article class="panel settings-panel">
+              <h2>Local data</h2>
+              <p>
+                Only shot metrics and settings persist in browser storage. Camera frames and
+                selected videos stay in memory. Exported files are saved by you.
+              </p>
+              <p>
+                No microphone permission, accounts, analytics, telemetry, or third-party requests.
+                The model and runtime are bundled with this site.
+              </p>
+              <button id="clearData" class="button danger">Delete all local history</button>
+              <p class="fine">
+                Deleting history also clears the current session. This cannot be undone.
+              </p>
+            </article>
+            <article class="panel settings-panel">
+              <h2>Optional laptop processing</h2>
+              <p>
+                This GitHub Pages edition runs entirely in your browser. Laptop server processing
+                is unavailable on static hosting.
+              </p>
+              <label class="check"
+                ><input id="serverMode" type="checkbox" disabled /> Send analysis frames to my laptop
+                server</label
+              >
+              <p id="serverStatus" class="fine">Off. All analysis runs in your browser.</p>
+              <label class="field"
+                >Ball hue tolerance <input id="tolerance" type="range" min="8" max="40" value="22"
+              /></label>
+              <p class="fine">Narrow for fewer false positives; wider for changing light.</p>
+            </article>
+            <article class="panel settings-panel">
+              <h2>What the prototype can tell you</h2>
+              <p>
+                Body landmarks, projected joint angles, preparation-to-extension timing, observed
+                arm hold, and a color-based ball trajectory. Make/miss estimates require a
+                calibrated rim and a continuous downward ball crossing.
+              </p>
+              <p>
+                Occlusions, camera movement, orange clothing, small balls, and perspective can cause
+                errors. A pose-only event may not be a real shot. Review events before trusting
+                session totals.
+              </p>
+            </article>
+            <article class="panel settings-panel">
+              <h2>Camera & playback</h2>
+              <label class="field"
+                >Camera preference<select id="facing">
+                  <option value="environment">Rear camera (recommended)</option>
+                  <option value="user">Front camera</option>
+                </select></label
+              >
+              <p class="fine">
+                Applies next time you start the camera. HTTPS or localhost is required. On a phone,
+                plain HTTP to a laptop IP does not permit camera access.
+              </p>
+              <p class="fine">
+                MP4 / WebM playback depends on Chrome’s available codecs. Playback controls and slow
+                motion do not add new analysis events.
+              </p>
+            </article>
+          </div>
+        </section>
+      </main>
+      <footer class="footer">
+        <span>ARCLAB <span class="muted">/</span> Built for the work.</span
+        ><span>On-device vision. Human-reviewed results.</span>
+      </footer>
+    </div>
+    <dialog id="shotDialog">
+      <form method="dialog">
+        <div class="dialog-head">
+          <h2 id="dialogTitle">Review shot</h2>
+          <button value="cancel" class="close" aria-label="Cancel">×</button>
+        </div>
+        <p id="shotEvidence" class="fine"></p>
+        <label class="field"
+          >Result<select id="shotOutcome">
+            <option value="review">Needs review</option>
+            <option value="make">Make</option>
+            <option value="miss">Miss</option>
+          </select></label
+        >
+        <div id="shotDetails" class="shot-details"></div>
+        <div class="dialog-actions">
+          <button id="deleteShot" type="button" class="button danger">Delete event</button
+          ><button value="cancel" class="button secondary">Cancel</button
+          ><button id="saveShot" type="button" class="button primary">Save result</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
