@@ -3,8 +3,8 @@ let pose = null,
   core = null,
   canvas = null,
   ctx = null,
-  previous = null,
-  lastT = -1;
+  tracker = null,
+  trackingKey = '';
 onmessage = async ({ data: d }) => {
   try {
     if (d.type === 'init') {
@@ -37,36 +37,34 @@ onmessage = async ({ data: d }) => {
           ctx = canvas.getContext('2d', { willReadFrequently: true });
         }
         ctx.drawImage(img, 0, 0, d.width, d.height);
-        const ballStart = performance.now();
-        if (d.t - lastT > 0.35 || d.t < lastT) previous = null;
-        let ball =
-          d.serverBall !== undefined
-            ? d.serverBall
-            : core.findBall(ctx.getImageData(0, 0, d.width, d.height).data, d.width, d.height, {
-                hue: d.hue,
-                tolerance: d.tolerance,
-                previous,
-              });
-        if (
-          d.serverBall !== undefined &&
-          ball &&
-          previous &&
-          Math.hypot(((ball.x - previous.x) * d.width) / d.height, ball.y - previous.y) > 0.28
-        )
-          ball = null;
-        previous = ball;
-        lastT = d.t;
-        const ballMs = d.serverMs ?? performance.now() - ballStart,
-          poseStart = performance.now();
+        const poseStart = performance.now();
         const result = pose.detectForVideo(img, d.timestamp);
+        const poseMs = performance.now() - poseStart;
+        const landmarks = result.landmarks[0] ?? [];
+        const ballStart = performance.now();
+        const local = d.serverBall === undefined;
+        const key = [d.generation, d.hue, d.tolerance, d.width, d.height, local].join('/');
+        if (key !== trackingKey) {
+          tracker = new core.BallTracker();
+          trackingKey = key;
+        }
+        const pixels = local ? ctx.getImageData(0, 0, d.width, d.height).data : null;
+        const wrists = [landmarks[15], landmarks[16]].filter((p) => p && p.visibility >= 0.6);
+        const ball = tracker.update(pixels, d.width, d.height, d.t, {
+          hue: d.hue,
+          tolerance: d.tolerance,
+          wrists,
+          serverBall: d.serverBall,
+        });
+        const ballMs = d.serverMs ?? performance.now() - ballStart;
         postMessage({
           type: 'result',
           generation: d.generation,
           t: d.t,
-          landmarks: result.landmarks[0] ?? [],
+          landmarks,
           ball,
           ballMs,
-          poseMs: performance.now() - poseStart,
+          poseMs,
           totalMs: performance.now() - start + (d.serverMs ?? 0),
         });
       } finally {

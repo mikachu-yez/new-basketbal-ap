@@ -56,7 +56,20 @@ export function hsv(r, g, b) {
       60;
   return [h, max === 0 ? 0 : d / max, max];
 }
-export function findBall(rgba, w, h, { hue = 25, tolerance = 22, previous = null } = {}) {
+function motionScore(x, y, radius, previous, aspect, searchRadius) {
+  if (!previous) return 1;
+  const distance = Math.hypot((x - previous.x) * aspect, y - previous.y);
+  const sizeRatio = previous.r && radius ? Math.max(radius / previous.r, previous.r / radius) : 1;
+  if (distance > searchRadius || sizeRatio > 2.25) return 0;
+  return 1 / ((1 + (3 * distance) / searchRadius) * sizeRatio);
+}
+
+export function findBall(
+  rgba,
+  w,
+  h,
+  { hue = 25, tolerance = 22, previous = null, searchRadius = 0.28, wrists = [] } = {},
+) {
   const n = w * h,
     mask = new Uint8Array(n),
     queue = new Int32Array(n);
@@ -116,15 +129,63 @@ export function findBall(rgba, w, h, { hue = 25, tolerance = 22, previous = null
     const x = sx / count / w,
       y = sy / count / h,
       r = Math.sqrt(count / Math.PI) / w;
-    const dist = previous ? Math.hypot(((x - previous.x) * w) / h, y - previous.y) : 0;
-    if (previous && dist > 0.28) continue;
-    const score = (fill * Math.min(ratio, 1 / ratio)) / (1 + dist * 12);
+    // A disk fills about pi/4 of its bounding box. A solid square used to score better.
+    const shape = Math.min(ratio, 1 / ratio) * (1 - Math.abs(fill - Math.PI / 4));
+    let score = shape * motionScore(x, y, r, previous, w / h, searchRadius);
+    if (!previous && wrists.length) {
+      const distance = Math.min(...wrists.map((p) => Math.hypot(((x - p.x) * w) / h, y - p.y)));
+      score *= 1 + 0.5 * Math.max(0, 1 - distance / 0.25);
+    }
     if (score > bestScore) {
       bestScore = score;
       best = { x, y, r, confidence: Math.min(0.95, score), pixels: count };
     }
   }
   return best;
+}
+
+export class BallTracker {
+  last = null;
+  velocity = null;
+
+  update(rgba, w, h, t, { hue, tolerance, wrists, serverBall } = {}) {
+    const dt = this.last ? t - this.last.t : Infinity;
+    if (dt <= 0 || dt > 0.35) {
+      this.last = null;
+      this.velocity = null;
+    }
+    let previous = null;
+    let searchRadius = 0.28;
+    if (this.last) {
+      // Limit extrapolation near a bounce or a sudden change of direction.
+      const horizon = Math.min(dt, 0.18);
+      previous = {
+        x: this.last.x + (this.velocity?.x ?? 0) * horizon,
+        y: this.last.y + (this.velocity?.y ?? 0) * horizon,
+        r: this.last.r,
+      };
+      const radiusInFrameHeights = ((this.last.r ?? 0) * w) / h;
+      searchRadius = Math.min(0.35, 2 * radiusInFrameHeights + 0.045 + dt * (this.velocity ? 0.65 : 1.5));
+    }
+    let ball;
+    if (serverBall === undefined) {
+      ball = findBall(rgba, w, h, { hue, tolerance, previous, searchRadius, wrists });
+    } else {
+      ball = serverBall;
+      if (ball && !motionScore(ball.x, ball.y, ball.r, previous, w / h, searchRadius)) ball = null;
+    }
+    // Keep the search history through brief occlusions. Only measurements leave the tracker.
+    if (!ball) return null;
+    if (this.last) {
+      const vx = (ball.x - this.last.x) / dt;
+      const vy = (ball.y - this.last.y) / dt;
+      this.velocity = this.velocity
+        ? { x: 0.75 * vx + 0.25 * this.velocity.x, y: 0.75 * vy + 0.25 * this.velocity.y }
+        : { x: vx, y: vy };
+    }
+    this.last = { ...ball, t };
+    return ball;
+  }
 }
 export class ShotEngine {
   constructor() {

@@ -684,7 +684,7 @@ async function handleResult(d) {
   clearTimeout(requestWatchdog);
   requestWatchdog = null;
   state.frame = d;
-  state.overlays.push({ t: d.t, landmarks: d.landmarks, ball: d.ball });
+  state.overlays.push({ t: d.t, landmarks: d.landmarks, ball: d.ball, generation: d.generation });
   if (state.overlays.length > 3600) state.overlays.shift();
   state.samples.push({ ...d, landmarks: undefined, ball: undefined, received: performance.now() });
   state.samples = state.samples.slice(-240);
@@ -767,6 +767,8 @@ function draw() {
   });
   const targetTime = currentTime() + (state.replayOffset || 0);
   let frame = state.frame;
+  let ball = frame?.ball;
+  let trail = state.trail;
   if (state.source === 'file' && state.overlays.length) {
     let low = 0,
       high = state.overlays.length - 1;
@@ -776,29 +778,53 @@ function draw() {
       else high = mid - 1;
     }
     frame = state.overlays[low];
+    if (frame.t > targetTime) return;
+    ball = frame.ball;
+    const next = state.overlays[low + 1];
+    if (
+      ball && next?.ball && next.generation === frame.generation &&
+      next.t > frame.t && next.t - frame.t <= 0.16
+    ) {
+      // Interpolate the replay marker only between consecutive observed samples.
+      const fraction = (targetTime - frame.t) / (next.t - frame.t);
+      ball = {
+        x: ball.x + fraction * (next.ball.x - ball.x),
+        y: ball.y + fraction * (next.ball.y - ball.y),
+        r: ball.r + fraction * (next.ball.r - ball.r),
+      };
+    } else if (targetTime - frame.t > 0.16) ball = null;
+    trail = [];
+    if ($('trajectory').checked) {
+      let first = low;
+      while (
+        first > 0 && targetTime - state.overlays[first - 1].t < 3 &&
+        state.overlays[first - 1].generation === frame.generation
+      ) first--;
+      for (let i = first; i <= low; i++) {
+        const sample = state.overlays[i];
+        trail.push(sample.ball && { ...sample.ball, t: sample.t });
+      }
+      if (ball && ball !== frame.ball) trail.push({ ...ball, t: targetTime });
+    }
   }
   if (!frame || Math.abs(frame.t - targetTime) > 0.4) return;
-  const replayTrail =
-    state.source === 'file'
-      ? state.overlays
-          .filter((f) => f.t <= targetTime && targetTime - f.t < 3 && f.ball)
-          .map((f) => ({ ...f.ball, t: f.t }))
-      : state.trail;
-  if ($('trajectory').checked && replayTrail?.length) {
+  if ($('trajectory').checked && trail?.length) {
     ctx.strokeStyle = '#f99158';
     ctx.beginPath();
     let prev = null;
-    for (const p of replayTrail) {
-      if (!prev || p.t - prev.t > 0.3) ctx.moveTo(px(p), py(p));
-      else ctx.lineTo(px(p), py(p));
+    for (const p of trail) {
+      if (p) {
+        if (!prev || p.t - prev.t > 0.3) ctx.moveTo(px(p), py(p));
+        else ctx.lineTo(px(p), py(p));
+      }
       prev = p;
     }
     ctx.stroke();
   }
-  if (frame.ball) {
+  if (ball) {
     ctx.strokeStyle = '#ffa463';
     ctx.beginPath();
-    ctx.arc(px(frame.ball), py(frame.ball), Math.max(5, frame.ball.r * r.w), 0, Math.PI * 2);
+    ctx.arc(px(ball), py(ball), Math.max(5, ball.r * r.w), 0, Math.PI * 2);
     ctx.stroke();
   }
   if ($('skeleton').checked) {
@@ -1069,7 +1095,7 @@ $('serverMode').onchange = async () => {
 function loop(now) {
   frameRequest = requestAnimationFrame(loop);
   sendFrame(now);
-  if (state.source === 'camera') draw();
+  if (state.source === 'camera' || (state.source === 'file' && !video.paused)) draw();
 }
 requestAnimationFrame(loop);
 document.addEventListener('visibilitychange', () => {
