@@ -1,3 +1,4 @@
+import { scanGuide } from './shooter-lock.js';
 import {
   ShotEngine,
   poseMetrics,
@@ -102,7 +103,8 @@ function save() {
   }
 }
 function currentTime() {
-  return Number.isFinite(video.currentTime) ? video.currentTime : 0;
+  const elapsed = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+  return elapsed + (state.source === 'camera' ? state.liveOffset || 0 : 0);
 }
 function duration() {
   return Number.isFinite(video.duration) ? video.duration : state.replayDuration || 0;
@@ -338,11 +340,13 @@ function flushPending() {
 }
 function pauseAnalysis() {
   state.running = false;
+  state.shooterLocked = false;
+  state.worker?.postMessage({ type: 'clear-lock' });
   state.generation++;
   clearTimeout(requestWatchdog);
   requestWatchdog = null;
   state.busy = false;
-  $('analyze').textContent = 'Start analysis';
+  $('analyze').textContent = state.source === 'camera' ? 'Scan shooter & start' : 'Start analysis';
   $('streamStatus').classList.remove('running');
   $('streamStatus').textContent = state.source ? 'Ready' : 'Camera off';
   flushPending();
@@ -350,6 +354,12 @@ function pauseAnalysis() {
 }
 function closeSource() {
   state.sourceToken = (state.sourceToken || 0) + 1;
+  cameraBusy(false);
+  $('cameraFeedback').textContent = '';
+  $('cameraControls').hidden = false;
+  $('stage').classList.remove('portrait-feed');
+  state.points = [];
+  state.trail = [];
   pauseAnalysis();
   state.stream?.getTracks().forEach((t) => t.stop());
   state.stream = null;
@@ -375,55 +385,91 @@ function closeSource() {
   $('sourceLabel').textContent = 'Set up your view. Find your rhythm.';
   $('streamStatus').textContent = 'Camera off';
 }
-async function openCamera() {
+const facingNames = { environment: 'Back camera', user: 'Front camera' };
+function cameraBusy(busy) {
+  for (const id of ['startCamera', 'cameraMode', 'facing']) $(id).disabled = busy;
+}
+async function acquireCamera(facing, token) {
+  const videoOptions = {
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+    frameRate: { ideal: 24, max: 30 },
+  };
+  const request = (constraint) => navigator.mediaDevices.getUserMedia({
+    audio: false, video: { ...videoOptions, facingMode: constraint },
+  });
   try {
-    if (!isSecureContext)
-      throw new Error(
-        'Camera access needs HTTPS or localhost. Use the GitHub Pages HTTPS address on your phone.',
-      );
-    if (!navigator.mediaDevices?.getUserMedia)
-      throw new Error('Camera access is unavailable in this browser. Try Chrome over HTTPS.');
-    closeSource();
-    const token = state.sourceToken;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: $('facing').value },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-        frameRate: { ideal: 24, max: 30 },
-      },
-    });
+    return { stream: await request({ exact: facing }), fallback: false };
+  } catch (error) {
+    if (token !== state.sourceToken || !['OverconstrainedError', 'NotFoundError'].includes(error.name)) throw error;
+    // Some single-camera phones and desktop webcams do not report a facing mode.
+    return { stream: await request({ ideal: facing }), fallback: true };
+  }
+}
+async function openCamera() {
+  const switching = state.source === 'camera';
+  const elapsed = switching ? currentTime() : 0;
+  const facing = $('facing').value;
+  closeSource(); // Mobile browsers may require releasing the current lens before opening another.
+  const token = state.sourceToken;
+  cameraBusy(true);
+  $('cameraFeedback').textContent = 'Opening camera…';
+  try {
+    if (!isSecureContext || !navigator.mediaDevices?.getUserMedia)
+      throw new Error('Open the HTTPS site in your phone browser to use the camera.');
+    const { stream, fallback } = await acquireCamera(facing, token);
     if (token !== state.sourceToken) {
-      stream.getTracks().forEach((t) => t.stop());
+      stream.getTracks().forEach((track) => track.stop());
       return;
     }
-    if (state.session.shots.length) {
+    state.stream = stream;
+    video.srcObject = stream;
+    await video.play();
+    if (token !== state.sourceToken) return;
+    if (!switching && state.session.shots.length) {
       save();
       state.session = newSession();
       render();
     }
+    state.liveOffset = elapsed - video.currentTime;
     state.overlays = [];
     state.replayOffset = 0;
     state.replayDuration = 0;
     state.currentMediaKey = null;
-    state.stream = stream;
-    video.srcObject = stream;
-    await video.play();
     sourceReady('camera');
-    notice('Camera ready. Calibrate the hoop, then start analysis. No microphone was requested.');
-  } catch (e) {
+    const track = stream.getVideoTracks()[0];
+    const actual = track?.getSettings?.().facingMode;
+    const active = facingNames[actual] || track?.label || 'Camera';
+    const alternate = actual ? actual !== facing : fallback;
+    $('cameraFeedback').textContent = alternate
+      ? 'Requested lens unavailable. Using ' + active + '.'
+      : active + ' active';
+    notice(switching ? 'Camera switched. Mark the rim in this view, then restart analysis. Your shot log is preserved.'
+                     : 'Camera ready. Mark the rim, then start analysis.');
+  } catch (error) {
+    if (token !== state.sourceToken) return;
     closeSource();
-    notice(
-      e.name === 'NotAllowedError'
-        ? 'Camera permission was declined. Allow camera access in Chrome or choose a recorded video.'
-        : e.message,
-      true,
-    );
+    const message = error.name === 'NotAllowedError'
+      ? 'Allow camera access in your browser, or choose a recorded video.'
+      : error.name === 'NotReadableError' ? 'Camera busy. Close other camera apps and try again.'
+      : error.name === 'NotFoundError' ? 'No camera available. Choose a recorded video.'
+      : error.message;
+    $('cameraFeedback').textContent = message;
+    notice(message, true);
+  } finally {
+    if (token === state.sourceToken) cameraBusy(false);
   }
 }
+$('facing').addEventListener('change', () => {
+  if (state.source === 'camera') openCamera();
+});
 function sourceReady(source) {
   state.source = source;
+  $('analyze').textContent = source === 'camera' ? 'Scan shooter & start' : 'Start analysis';
+  $('liveMetrics').textContent = source === 'camera'
+    ? 'Stand inside the guide, then scan the shooter.' : 'Waiting for a visible pose';
+  $('cameraControls').hidden = source === 'file';
+  updateFeedShape();
   state.session.source = source;
   state.lastMedia = -1;
   state.videoPassDone = false;
@@ -456,6 +502,7 @@ async function openFile(file, preserve = false) {
     }
     state.session.mediaKey = key;
   }
+  const token = state.sourceToken;
   state.currentMediaKey = key;
   state.url = URL.createObjectURL(file);
   video.src = state.url;
@@ -465,12 +512,14 @@ async function openFile(file, preserve = false) {
       video.onerror = () =>
         reject(new Error('Chrome could not decode this video. Try an H.264 MP4 or WebM file.'));
     });
+    if (token !== state.sourceToken) return;
     sourceReady('file');
     if (state.session.shots.length && !preserve) state.videoPassDone = true;
     notice(
       'Video ready. Calibrate the rim on a visible frame. Analysis samples the whole clip; playback is separate.',
     );
   } catch (e) {
+    if (token !== state.sourceToken) return;
     closeSource();
     notice(e.message, true);
   }
@@ -528,7 +577,8 @@ async function ensureWorker() {
           pauseAnalysis();
           notice(`Analysis stopped: ${d.message}`, true);
         }
-      } else if (d.type === 'result') handleResult(d);
+      } else if (d.type === 'scan') handleScan(d);
+      else if (d.type === 'result') handleResult(d);
     };
     worker.postMessage({ type: 'init' });
   });
@@ -547,10 +597,11 @@ $('analyze').onclick = async () => {
     );
     return;
   }
+  const sourceToken = state.sourceToken;
   $('analyze').disabled = true;
   try {
     await ensureWorker();
-    if (!state.source) return;
+    if (!state.source || sourceToken !== state.sourceToken) return;
     state.running = true;
     state.busy = false;
     state.generation++;
@@ -569,7 +620,9 @@ $('analyze').onclick = async () => {
       state.lastMedia = -1;
     } else {
       await video.play();
-      if ($('recordLive').checked) startRecording();
+      $('streamStatus').textContent = 'Scanning';
+      notice('Stand alone in the guide with your shoulders and hips visible. Hold still until locked.');
+      return;
     }
     notice(
       state.hoop
@@ -605,12 +658,12 @@ async function sendFrame(now) {
     budget = Math.max(1000 / profile.fps, (recent?.totalMs ?? 0) * 1.1);
   if (
     state.source === 'camera' &&
-    (now - state.lastSend < budget || video.currentTime === state.lastMedia)
+    (now - state.lastSend < budget || currentTime() === state.lastMedia)
   )
     return;
   state.busy = true;
   state.lastSend = now;
-  state.lastMedia = video.currentTime;
+  state.lastMedia = currentTime();
   const generation = state.generation;
   let ownedBitmap = null;
   try {
@@ -618,7 +671,7 @@ async function sendFrame(now) {
       height = Math.max(1, Math.round((width * video.videoHeight) / video.videoWidth));
     const bitmap = (ownedBitmap = await createImageBitmap(video));
     let serverBall, serverMs;
-    if (state.server) {
+    if (state.server && (state.source !== 'camera' || state.shooterLocked)) {
       const serverStart = performance.now();
       const c = new OffscreenCanvas(width, height);
       c.getContext('2d').drawImage(bitmap, 0, 0, width, height);
@@ -648,6 +701,7 @@ async function sendFrame(now) {
     state.worker.postMessage(
       {
         type: 'frame',
+        live: state.source === 'camera',
         bitmap,
         width,
         height,
@@ -679,10 +733,37 @@ async function sendFrame(now) {
     ownedBitmap?.close();
   }
 }
+function handleScan(d) {
+  if (d.generation !== state.generation) return;
+  clearTimeout(requestWatchdog);
+  state.busy = false;
+  state.frame = { landmarks: d.landmarks, t: d.t };
+  state.trail = [];
+  if (d.status === 'lost') {
+    // Incomplete evidence must not resolve a shot using the next person who appears.
+    pauseAnalysis();
+    $('streamStatus').textContent = 'Scan needed';
+    $('liveMetrics').textContent = 'Shooter lost. Scan again.';
+    notice('Shooter left view or another person crossed the track. Center the shooter and scan again.');
+  } else if (d.status === 'waiting') {
+    $('liveMetrics').textContent = 'Looking for the locked shooter…';
+  } else {
+    $('liveMetrics').textContent = d.progress
+      ? 'Scanning shooter · ' + Math.round(d.progress * 100) + '%'
+      : 'Stand alone in the guide with shoulders and hips visible.';
+  }
+  draw();
+}
 async function handleResult(d) {
   if (d.generation !== state.generation) return;
   clearTimeout(requestWatchdog);
   requestWatchdog = null;
+  if (state.source === 'camera' && !state.shooterLocked) {
+    state.shooterLocked = true;
+    $('streamStatus').textContent = 'Shooter locked';
+    notice(state.hoop ? 'Shooter locked. Analysis started.' : 'Shooter locked. Outcomes need review until you calibrate the hoop.');
+    if ($('recordLive').checked) startRecording();
+  }
   state.frame = d;
   state.overlays.push({ t: d.t, landmarks: d.landmarks, ball: d.ball, generation: d.generation });
   if (state.overlays.length > 3600) state.overlays.shift();
@@ -731,6 +812,10 @@ function resize() {
   overlay.height = Math.round(r.height * dpr);
   draw();
 }
+function updateFeedShape() {
+  $('stage').classList.toggle('portrait-feed', Boolean(state.source) && video.videoHeight > video.videoWidth);
+}
+video.addEventListener('resize', updateFeedShape);
 new ResizeObserver(resize).observe($('stage'));
 function contentRect() {
   const w = overlay.width,
@@ -748,6 +833,14 @@ function draw() {
     py = (p) => r.y + p.y * r.h,
     scale = Math.max(1, devicePixelRatio);
   ctx.lineWidth = 2 * scale;
+  if (state.source === 'camera' && !state.shooterLocked && !state.calibrating) {
+    ctx.save();
+    ctx.strokeStyle = '#79dfc3';
+    ctx.setLineDash([8 * scale, 5 * scale]);
+    ctx.strokeRect(r.x + scanGuide.left*r.w, r.y + scanGuide.top*r.h,
+      (scanGuide.right-scanGuide.left)*r.w, (scanGuide.bottom-scanGuide.top)*r.h);
+    ctx.restore();
+  }
   if (state.hoop) {
     const h = state.hoop;
     ctx.strokeStyle = '#ffba5f';

@@ -91,6 +91,14 @@
                 <button id="cameraMode" class="selected">Live camera</button
                 ><button id="videoMode">Recorded video</button>
               </div>
+              <div class="camera-controls" id="cameraControls">
+                <label for="facing">Phone camera</label>
+                <select id="facing">
+                  <option value="environment">Back camera</option>
+                  <option value="user">Front camera</option>
+                </select>
+                <span id="cameraFeedback" role="status" aria-live="polite"></span>
+              </div>
               <div id="stage" class="stage">
                 <video id="video" playsinline muted preload="metadata"></video
                 ><canvas id="overlay" aria-label="Pose, ball trajectory, and hoop overlay"></canvas>
@@ -410,16 +418,7 @@
             </article>
             <article class="panel settings-panel">
               <h2>Camera & playback</h2>
-              <label class="field"
-                >Camera preference<select id="facing">
-                  <option value="environment">Rear camera (recommended)</option>
-                  <option value="user">Front camera</option>
-                </select></label
-              >
-              <p class="fine">
-                Applies next time you start the camera. HTTPS or localhost is required. On a phone,
-                plain HTTP to a laptop IP does not permit camera access.
-              </p>
+              <p class="fine">Choose the front or back camera in Training studio. On a phone, open the HTTPS address and allow camera access.</p>
               <p class="fine">
                 MP4 / WebM playback depends on Chrome’s available codecs. Playback controls and slow
                 motion do not add new analysis events.
